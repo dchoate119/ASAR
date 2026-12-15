@@ -47,6 +47,42 @@ def accel_to_roll_pitch(f):
     return roll, pitch
 
 
+def quat_to_roll_pitch(q):
+    """Roll and pitch from a ROS quaternion (x, y, z, w), same convention as accel_to_roll_pitch.
+
+    q : (N, 4). Assumes R = Rz(yaw) Ry(pitch) Rx(roll).
+    Returns roll, pitch in radians.
+    """
+    x, y, z, w = np.asarray(q, dtype=float).T
+    roll = np.arctan2(2 * (w * x + y * z), 1 - 2 * (x**2 + y**2))
+    pitch = np.arcsin(np.clip(2 * (w * y - z * x), -1, 1))
+    return roll, pitch
+
+
+def complementary_filter(t, gyro, accel, tau):
+    """Roll and pitch from gyro + accel with a complementary filter.
+
+    t : (N,) time [s];  gyro : (N, 3) body rates [rad/s];  accel : (N, 3) specific force [m/s^2].
+    Both in the ROS body frame (x forward, y left, z up). tau : crossover time constant [s].
+    Starts from the accel tilt at t[0]. Gyro bias is not estimated.
+    Returns roll, pitch (N,) in radians.
+    """
+    roll_acc, pitch_acc = accel_to_roll_pitch(accel)
+    roll, pitch = np.empty(len(t)), np.empty(len(t))
+    roll[0], pitch[0] = roll_acc[0], pitch_acc[0]
+    for k in range(1, len(t)):
+        dt = t[k] - t[k - 1]
+        a = tau / (tau + dt)
+        r, p = roll[k - 1], pitch[k - 1]
+        wx, wy, wz = gyro[k]
+        # body rates -> Euler rates (ZYX)
+        r_dot = wx + np.tan(p) * (np.sin(r) * wy + np.cos(r) * wz)
+        p_dot = np.cos(r) * wy - np.sin(r) * wz
+        roll[k] = a * (r + r_dot * dt) + (1 - a) * roll_acc[k]
+        pitch[k] = a * (p + p_dot * dt) + (1 - a) * pitch_acc[k]
+    return roll, pitch
+
+
 # Body (x fwd, y left, z up) -> optical (x right, y down, z fwd); columns = optical axes in body.
 # Equals the camera_forward_optical quaternion in /tf_static.
 R_SWAP = np.array([[0, 0, 1],
