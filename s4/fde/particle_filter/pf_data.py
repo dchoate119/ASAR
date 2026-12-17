@@ -51,15 +51,18 @@ class RunwayLog:
         """
         d = np.deg2rad(-2.9)                       # mount offset, hardcoded from the VP check at 3:24
         R_mount = np.array([[np.cos(d), 0, np.sin(d)], [0, 1, 0], [-np.sin(d), 0, np.cos(d)]])
-        self.tops = []                             # n_steps x (n_rows, n_cols, 3)
+        self.tops, self.valids = [], []            # n_steps x (n_rows, n_cols, 3), n_steps x (n_rows, n_cols) bool
         for t in self.t:
             idx = int(round(t * FPS))              # video frame index
             tc = self.cam_t[idx]                   # absolute frame time [s]
             r = np.interp(tc, self.ins_t, self.roll)
             p = np.interp(tc, self.ins_t, self.pitch)
             H = ground_homography(self.K, cam_rotation(r, p, R_mount), H_CAM)   # (3, 3)
-            img = cv2.undistort(read_frame(idx), self.K, self.D)               # (2048, 2448, 3)
+            img = cv2.undistort(read_frame(idx), self.K, self.D)               # (2048, 2448, 3) These dims might be off actually...
             self.tops.append(topdown_warp(img, H, self.xrange, self.yrange, self.res))
+            # Valid-pixel mask: warp all-ones; < 1 where bilinear sampling touched the black fill outside the image
+            ones = np.ones(img.shape[:2], np.float32)
+            self.valids.append(topdown_warp(ones, H, self.xrange, self.yrange, self.res) > 0.999)
 
 
     def build_ds(self):
@@ -76,8 +79,9 @@ class RunwayLog:
 
     def __getitem__(self, k):
         """
-        Measurement at step k: top-down patch (n_rows, n_cols, 3), distance moved into step k [m].
+        Measurement at step k: top-down patch (n_rows, n_cols, 3), valid-pixel mask (n_rows, n_cols) bool,
+        distance moved into step k [m].
         """
-        return self.tops[k], self.ds[k]
+        return self.tops[k], self.valids[k], self.ds[k]
 
     
