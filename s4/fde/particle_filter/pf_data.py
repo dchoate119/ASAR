@@ -49,7 +49,7 @@ class RunwayLog:
         """
         Top-down ground patch at each step time, using INS roll/pitch at the frame time.
         """
-        d = np.deg2rad(-1.75)                       # mount offset, hardcoded from the VP check at 3:24
+        d = np.deg2rad(-1.95)                       # pitch offset (mount + grade), hardcoded for 410-481 s
         R_mount = np.array([[np.cos(d), 0, np.sin(d)], [0, 1, 0], [-np.sin(d), 0, np.cos(d)]])
         self.tops, self.valids = [], []            # n_steps x (n_rows, n_cols, 3), n_steps x (n_rows, n_cols) bool
         for t in self.t:
