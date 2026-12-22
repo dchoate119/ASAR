@@ -49,8 +49,11 @@ class RunwayLog:
         """
         Top-down ground patch at each step time, using INS roll/pitch at the frame time.
         """
-        d = np.deg2rad(-1.95)                       # pitch offset (mount + grade), hardcoded for 410-481 s
-        R_mount = np.array([[np.cos(d), 0, np.sin(d)], [0, 1, 0], [-np.sin(d), 0, np.cos(d)]])
+        d = np.deg2rad(-2.05) # -2.9 -1.98                     # pitch offset (mount + grade), hardcoded for 410-481 s
+        psi = np.deg2rad(-1.27)   # 0    -1.27  -1.74            # yaw mount offset (camera turned right), from 435 s frame
+        Ry = np.array([[np.cos(d), 0, np.sin(d)], [0, 1, 0], [-np.sin(d), 0, np.cos(d)]])
+        Rz = np.array([[np.cos(psi), -np.sin(psi), 0], [np.sin(psi), np.cos(psi), 0], [0, 0, 1]])
+        R_mount = Rz @ Ry
         self.tops, self.valids = [], []            # n_steps x (n_rows, n_cols, 3), n_steps x (n_rows, n_cols) bool
         for t in self.t:
             idx = int(round(t * FPS))              # video frame index
