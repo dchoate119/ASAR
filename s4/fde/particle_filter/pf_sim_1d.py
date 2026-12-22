@@ -65,6 +65,29 @@ class ParticleFilter1D():
         self.weights /= self.weights.sum()
 
 
+    def update_masked(self, z, mask, sigma_z):
+        """
+        Reweight particles by normalized pixel MSE over valid pixels only
+        Score: z and each particle window normalized to zero mean, unit std over mask, then mean squared difference
+        Likelihood: exp(-MSE / (2 sigma_z^2))
+        Inputs: captured window z (H, L), valid-pixel mask (H, L) bool, likelihood std sigma_z (normalized MSE scale, 0-4)
+        """
+        # Steps 1-2: normalize z over valid pixels, cut each particle's window and score over the same pixels
+        zv = z[mask].astype(np.float32)
+        zv = (zv - zv.mean()) / (zv.std() + 1e-6)
+        mse = np.empty(self.N)
+        for i, p in enumerate(self.particles):
+            wv = get_window(self.strip, p, self.L, self.heading)[mask].astype(np.float32)
+            wv = (wv - wv.mean()) / (wv.std() + 1e-6)
+            mse[i] = np.mean((zv - wv)**2)
+        # Step 3: log-likelihood, shifted so the best particle is 0 (avoids underflow)
+        log_lik = -mse / (2 * sigma_z**2)
+        log_lik -= log_lik.max()
+        # Steps 4-5: Bayes update and normalize
+        self.weights *= np.exp(log_lik)
+        self.weights /= self.weights.sum()
+
+
     def update_st(self, z_J, J_strip, sigma_z):
         """
         Reweight particles by structure tensor similarity between captured and particle windows
@@ -168,6 +191,22 @@ def get_window(strip, s, L, heading=1):
     if w_0 < 0 or w_1 > strip.shape[-1]:
         raise ValueError(f"s={s} window [{w_0}, {w_1}] outside strip [0, {strip.shape[-1]}]")
     return strip[..., w_0:w_1]
+
+def masked_score_curve(strip, z, mask, L, heading=1):
+    """
+    Normalized masked MSE between z and the strip window at every valid position s
+    Input: strip (H, W), captured window z (H, L), valid-pixel mask (H, L) bool, window length L (px), heading (+1 / -1)
+    Output: positions s (n_s,), normalized MSE (n_s,)
+    """
+    s_vals = np.arange(0, strip.shape[1] - L) if heading > 0 else np.arange(L, strip.shape[1])
+    zv = z[mask].astype(np.float32)
+    zv = (zv - zv.mean()) / (zv.std() + 1e-6)
+    mse = np.empty(len(s_vals))
+    for i, s in enumerate(s_vals):
+        wv = get_window(strip, s, L, heading)[mask].astype(np.float32)
+        wv = (wv - wv.mean()) / (wv.std() + 1e-6)
+        mse[i] = np.mean((zv - wv)**2)
+    return s_vals, mse
 
 def capture(strip, s, L, heading=1, sigma_meas=0):
     """
